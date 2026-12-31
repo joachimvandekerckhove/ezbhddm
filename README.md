@@ -5,11 +5,11 @@ This repository accompanies a paper.  Materials are collected on the Open Scienc
 ## Python environment
 
 The tested environment is Python 3.12 on Ubuntu Linux x86_64. The Wiener
-diffusion simulator also requires a C compiler and JAGS 4.3 or later with its
-development headers. For example, on Ubuntu:
+diffusion simulator also requires a C compiler and JAGS 4.3 or later. For
+example, on Ubuntu:
 
 ```sh
-sudo apt-get install gcc jags libjags-dev
+sudo apt-get install gcc jags
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
