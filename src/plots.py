@@ -2,10 +2,7 @@
 
 import numpy as np
 import pickle
-import os
 import matplotlib.pyplot as plt
-
-os.chdir('/srv/host/src/')
 
 import simulation
 

@@ -1,0 +1,131 @@
+name: Python environment
+
+on:
+  push:
+  schedule:
+    - cron: "23 8 * * 1"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      # actions/setup-python v5.6.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Install system JAGS and compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential jags libjpeg-dev zlib1g-dev libfreetype6-dev
+      - name: Install locked Python dependencies
+        run: |
+          python -m pip install --require-hashes -r requirements-build.txt
+          python -m pip install --require-hashes --no-build-isolation -r requirements.txt
+      - name: Check installed dependencies
+        run: python -m pip check
+      - name: Check imports and Jupyter
+        run: |
+          python - <<'PY'
+          import numpy
+          import pandas
+          import scipy
+          import matplotlib
+          import seaborn
+          import pyjags
+          import arviz
+          import nbconvert
+          import notebook
+          import jupyter_server
+          PY
+          jupyter notebook --version
+      - name: Compile C simulator and run unit tests
+        run: |
+          cd src
+          gcc -fPIC -shared -o c/wdm.so c/wdm.c -lm
+          python test.py
+      - name: Verify Pillow fix and deterministic simulation replay
+        working-directory: src
+        run: |
+          python check_pillow.py
+          python check_replay.py
+      - name: Run Bayesian simulation smoke tests
+        working-directory: src
+        run: |
+          python - <<'PY'
+          import numpy as np
+          import simulation
+
+          for criterion in ("drift", "bound", "nondt"):
+              np.random.seed(15)
+              design = simulation.Hddm_Design(
+                  20, 40, np.arange(20) % 2, criterion
+              )
+              design.run(1, False)
+              assert design.errorctr == 0, criterion
+              assert np.isfinite(design.estimate.betaweight), criterion
+              assert design.samples["betaweight"].ndim == 3, criterion
+              assert design.data.rt.size == 800, criterion
+              assert np.isfinite(design.data.rt).all(), criterion
+          PY
+      - name: Check plotting and notebook conversion
+        run: |
+          MPLBACKEND=Agg python - <<'PY'
+          import tempfile
+          from pathlib import Path
+
+          import matplotlib.pyplot as plt
+          import nbformat
+          from nbconvert import HTMLExporter
+
+          with tempfile.TemporaryDirectory() as directory:
+              figure_path = Path(directory) / "smoke.png"
+              plt.plot([0, 1], [0, 1])
+              plt.savefig(figure_path)
+              assert figure_path.is_file() and figure_path.stat().st_size
+
+              notebook = nbformat.v4.new_notebook(
+                  cells=[nbformat.v4.new_markdown_cell("# Smoke test")]
+              )
+              body, _ = HTMLExporter().from_notebook_node(notebook)
+              assert "<html" in body.lower()
+          PY
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      # actions/checkout v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      # actions/setup-python v5.6.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Install build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential libjpeg-dev zlib1g-dev libfreetype6-dev
+      - name: Install the locked environment separately from the auditor
+        run: |
+          python -m venv .audit-target
+          .audit-target/bin/python -m pip install --require-hashes -r requirements-build.txt
+          .audit-target/bin/python -m pip install --require-hashes --no-build-isolation -r requirements.txt
+          python -m pip install pip-audit
+      - name: Audit installed versions including the Pillow development build
+        run: |
+          target=$(.audit-target/bin/python -c "import sysconfig; print(sysconfig.get_path('purelib'))")
+          pip-audit --path "$target" --vulnerability-service osv
+      - name: Flag the next Pillow release for review
+        run: |
+          python - <<'PY'
+          import json
+          from urllib.request import urlopen
+
+          with urlopen("https://pypi.org/pypi/pillow/json", timeout=30) as response:
+              latest = json.load(response)["info"]["version"]
+          if latest != "13.0.0":
+              raise SystemExit(f"Review Pillow {latest} and retire the temporary source pin if patched.")
+          PY

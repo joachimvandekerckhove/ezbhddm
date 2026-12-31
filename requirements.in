@@ -1,0 +1,10 @@
+numpy>=2,<3
+pandas>=2.2,<3
+matplotlib>=3.9,<4
+seaborn>=0.13.2,<0.14
+pyjags==2.4.0
+jupyter==1.1.1
+notebook>=7.5,<8
+nbconvert>=7.18,<8
+# Temporary upstream fix for CVE-2026-137940 (Pillow PR 10641).
+Pillow @ https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz#sha256=df52016021bf423b62e56a09d5feb303d3ff429c320df4b2dbe7dff6bff25e05
